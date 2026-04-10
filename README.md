@@ -16,9 +16,9 @@ Ralph is an implementation of the Geoffrey Huntley's technique for Claude Code t
 
 ## Project Status
 
-**Version**: v0.11.5 - Active Development
+**Version**: v0.12.0 - Active Development
 **Core Features**: Working and tested
-**Test Coverage**: 566 tests, 100% pass rate
+**Test Coverage**: 586+ tests, 100% pass rate
 
 ### What's Working Now
 - Autonomous development loops with intelligent exit detection
@@ -42,7 +42,22 @@ Ralph is an implementation of the Geoffrey Huntley's technique for Claude Code t
 
 ### Recent Improvements
 
-**v0.11.5 - Community Bug Fixes** (latest)
+**v0.12.0 - Bug Fixes, Log Rotation & Dry-Run Mode** (latest)
+- **Fixed JSONL stream crash**: `analyze_response` no longer crashes on raw JSONL output after timeout (#250)
+  - Generates synthetic result JSON when no result line found in stream
+  - Added 1MB size guard to skip analysis of oversized output files
+- **Fixed ALLOWED_TOOLS wildcard syntax**: Changed from space syntax `Bash(git *)` to colon syntax `Bash(git:*)` (#154, #243)
+  - Claude CLI requires colon separator: `Bash(cmd:*)` not `Bash(cmd *)`
+  - Updated all defaults, templates, and documentation
+- **Log rotation**: Automatic rotation of log files exceeding 10MB, keeps last 5 (#18)
+  - Configurable via `MAX_LOG_SIZE_BYTES` and `MAX_LOG_FILES` in `.ralphrc`
+  - New `lib/log_rotation.sh` module
+- **Dry-run mode**: `--dry-run` flag simulates loop execution without API calls (#19)
+  - Shows what would be executed (prompt, tools, format, timeout)
+  - Writes simulated output for downstream processing
+- Added 20+ new tests (566 → 586+ tests)
+
+**v0.11.5 - Community Bug Fixes**
 - Fixed API limit false positive: Timeout (exit code 124) no longer misidentified as API 5-hour limit (#183)
 - Three-layer API limit detection: timeout guard → structural JSON (`rate_limit_event`) → filtered text fallback
 - Unattended mode: API limit prompt now auto-waits on timeout instead of exiting
@@ -859,14 +874,15 @@ tmux attach -t <name>     # Reattach to detached session
 
 Ralph is under active development with a clear path to v1.0.0. See [IMPLEMENTATION_PLAN.md](IMPLEMENTATION_PLAN.md) for the complete roadmap.
 
-### Current Status: v0.11.5
+### Current Status: v0.12.0
 
 **What's Delivered:**
 - Core loop functionality with intelligent exit detection
 - **Dual-condition exit gate** (completion indicators + EXIT_SIGNAL)
 - Rate limiting (100 calls/hour) and circuit breaker pattern
 - Response analyzer with semantic understanding
-- **556 comprehensive tests** (100% pass rate)
+- **Log rotation** and **dry-run mode**
+- **586+ comprehensive tests** (100% pass rate)
 - **Live streaming output mode** for real-time Claude Code visibility
 - tmux integration and live monitoring
 - PRD import functionality with modern CLI JSON parsing

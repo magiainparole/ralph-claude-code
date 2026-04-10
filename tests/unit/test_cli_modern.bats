@@ -1213,3 +1213,157 @@ EOF
     run grep 'Only increment counter on successful execution' "$script"
     assert_failure
 }
+
+# ==========================================================================
+# Issue #250: JSONL stream timeout crash prevention
+# ==========================================================================
+
+@test "live mode generates synthetic result when no result line found in stream (Issue #250)" {
+    # Issue #250: When Claude times out, output_file remains as raw JSONL
+    # The fix generates a synthetic result JSON instead of leaving raw stream
+    local script="${BATS_TEST_DIRNAME}/../../ralph_loop.sh"
+
+    # Verify the synthetic result generation code exists
+    run grep 'Issue #250' "$script"
+    assert_success
+
+    # Verify synthetic result is written with jq when session exists
+    run grep 'Replaced raw stream with synthetic result' "$script"
+    assert_success
+}
+
+@test "live mode synthetic result includes session ID from file (Issue #250)" {
+    local script="${BATS_TEST_DIRNAME}/../../ralph_loop.sh"
+
+    # Verify it reads from CLAUDE_SESSION_FILE for fallback session ID
+    run grep 'CLAUDE_SESSION_FILE' "$script"
+    assert_success
+
+    # Verify jq generates proper JSON with session ID
+    run grep -A2 'fallback_sid' "$script"
+    assert_success
+    [[ "$output" == *"sessionId"* ]]
+}
+
+@test "live mode synthetic result works without session file (Issue #250)" {
+    local script="${BATS_TEST_DIRNAME}/../../ralph_loop.sh"
+
+    # Verify there's an else branch for when no session file exists
+    run grep -A1 'echo.*type.*result.*timeout.*no result captured.*is_error.*false' "$script"
+    assert_success
+}
+
+@test "analyze_response guards against oversized output files (Issue #250)" {
+    # Issue #250: Raw JSONL streams (~4MB) crash analyze_response
+    # The fix adds a size guard that skips analysis for files >1MB
+
+    # Create an output file larger than 1MB (1048577 bytes)
+    local large_file="$RALPH_DIR/large_output.log"
+    dd if=/dev/zero of="$large_file" bs=1024 count=1025 2>/dev/null
+
+    run analyze_response "$large_file" 1 "$RALPH_DIR/.response_analysis"
+    assert_success
+
+    # Should have created a minimal analysis result
+    assert_file_exists "$RALPH_DIR/.response_analysis"
+
+    # Analysis should show no exit signal (safe default)
+    local exit_signal=$(jq -r '.analysis.exit_signal' "$RALPH_DIR/.response_analysis")
+    assert_equal "$exit_signal" "false"
+
+    # Work summary should indicate skipped analysis
+    local summary=$(jq -r '.analysis.work_summary' "$RALPH_DIR/.response_analysis")
+    [[ "$summary" == *"oversized"* ]]
+}
+
+# ==========================================================================
+# Issue #154/#243: ALLOWED_TOOLS colon syntax
+# ==========================================================================
+
+@test "default ALLOWED_TOOLS uses colon syntax not space syntax (Issue #154/#243)" {
+    local script="${BATS_TEST_DIRNAME}/../../ralph_loop.sh"
+
+    # Verify colon syntax is used in defaults
+    run grep 'Bash(git add:\*)' "$script"
+    assert_success
+
+    # Verify old space syntax is NOT used in defaults
+    run grep 'CLAUDE_ALLOWED_TOOLS=.*Bash(git add \*)' "$script"
+    assert_failure
+}
+
+@test "ralphrc template uses colon syntax (Issue #154/#243)" {
+    local template="${BATS_TEST_DIRNAME}/../../templates/ralphrc.template"
+
+    # Verify colon syntax
+    run grep 'Bash(git add:\*)' "$template"
+    assert_success
+
+    # Verify no space syntax
+    run grep 'Bash(git add \*)' "$template"
+    assert_failure
+}
+
+@test "setup.sh generates ralphrc with colon syntax (Issue #154/#243)" {
+    local script="${BATS_TEST_DIRNAME}/../../setup.sh"
+
+    run grep 'Bash(git add:\*)' "$script"
+    assert_success
+}
+
+@test "enable_core.sh generates ralphrc with colon syntax (Issue #154/#243)" {
+    local script="${BATS_TEST_DIRNAME}/../../lib/enable_core.sh"
+
+    run grep 'Bash(git add:\*)' "$script"
+    assert_success
+}
+
+# ==========================================================================
+# Issue #19: Dry-run mode
+# ==========================================================================
+
+@test "--dry-run flag exists in help text (Issue #19)" {
+    local script="${BATS_TEST_DIRNAME}/../../ralph_loop.sh"
+    run grep '\-\-dry-run' "$script"
+    assert_success
+}
+
+@test "--dry-run flag sets DRY_RUN variable (Issue #19)" {
+    local script="${BATS_TEST_DIRNAME}/../../ralph_loop.sh"
+    # Verify the CLI parser handles --dry-run
+    run grep -A2 'dry-run)' "$script"
+    assert_success
+    [[ "$output" == *"DRY_RUN=true"* ]]
+}
+
+@test "dry-run mode skips Claude execution in execute_claude_code (Issue #19)" {
+    local script="${BATS_TEST_DIRNAME}/../../ralph_loop.sh"
+    # Verify DRY_RUN check exists in execute_claude_code
+    run grep 'DRY_RUN.*true' "$script"
+    assert_success
+    # Verify dry-run writes simulated output
+    run grep 'dry-run simulation' "$script"
+    assert_success
+}
+
+@test "dry-run mode is forwarded in tmux resume command (Issue #19)" {
+    local script="${BATS_TEST_DIRNAME}/../../ralph_loop.sh"
+    run grep 'ralph_cmd.*dry-run' "$script"
+    assert_success
+}
+
+@test "analyze_response processes normal-sized files normally (Issue #250)" {
+    # Normal-sized files should be processed as before
+    local normal_file="$RALPH_DIR/normal_output.log"
+    echo '{"type":"result","result":"All tasks complete","is_error":false}' > "$normal_file"
+
+    run analyze_response "$normal_file" 1 "$RALPH_DIR/.response_analysis"
+    assert_success
+
+    # Should have created analysis result
+    assert_file_exists "$RALPH_DIR/.response_analysis"
+
+    # Work summary should NOT say oversized
+    local summary=$(jq -r '.analysis.work_summary' "$RALPH_DIR/.response_analysis")
+    [[ "$summary" != *"oversized"* ]]
+}

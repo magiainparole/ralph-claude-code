@@ -17,6 +17,7 @@ source "$SCRIPT_DIR/lib/timeout_utils.sh"
 source "$SCRIPT_DIR/lib/response_analyzer.sh"
 source "$SCRIPT_DIR/lib/circuit_breaker.sh"
 source "$SCRIPT_DIR/lib/file_protection.sh"
+source "$SCRIPT_DIR/lib/log_rotation.sh"
 
 # Configuration
 # Ralph-specific files live in .ralph/ subfolder
@@ -46,6 +47,8 @@ _env_VERBOSE_PROGRESS="${VERBOSE_PROGRESS:-}"
 _env_CB_COOLDOWN_MINUTES="${CB_COOLDOWN_MINUTES:-}"
 _env_CB_AUTO_RESET="${CB_AUTO_RESET:-}"
 _env_CLAUDE_CODE_CMD="${CLAUDE_CODE_CMD:-}"
+_env_MAX_LOG_SIZE_BYTES="${MAX_LOG_SIZE_BYTES:-}"
+_env_MAX_LOG_FILES="${MAX_LOG_FILES:-}"
 
 # Now set defaults (only if not already set by environment)
 MAX_CALLS_PER_HOUR="${MAX_CALLS_PER_HOUR:-100}"
@@ -54,8 +57,9 @@ CLAUDE_TIMEOUT_MINUTES="${CLAUDE_TIMEOUT_MINUTES:-15}"
 
 # Modern Claude CLI configuration (Phase 1.1)
 CLAUDE_OUTPUT_FORMAT="${CLAUDE_OUTPUT_FORMAT:-json}"
-# Safe git subcommands only - broad Bash(git *) allows destructive commands like git clean/git rm (Issue #149)
-CLAUDE_ALLOWED_TOOLS="${CLAUDE_ALLOWED_TOOLS:-Write,Read,Edit,Bash(git add *),Bash(git commit *),Bash(git diff *),Bash(git log *),Bash(git status),Bash(git status *),Bash(git push *),Bash(git pull *),Bash(git fetch *),Bash(git checkout *),Bash(git branch *),Bash(git stash *),Bash(git merge *),Bash(git tag *),Bash(npm *),Bash(pytest)}"
+# Safe git subcommands only - broad Bash(git:*) allows destructive commands like git clean/git rm (Issue #149)
+# Note: Claude CLI uses colon syntax Bash(cmd:*) not space syntax Bash(cmd *) (Issue #154/#243)
+CLAUDE_ALLOWED_TOOLS="${CLAUDE_ALLOWED_TOOLS:-Write,Read,Edit,Bash(git add:*),Bash(git commit:*),Bash(git diff:*),Bash(git log:*),Bash(git status),Bash(git status:*),Bash(git push:*),Bash(git pull:*),Bash(git fetch:*),Bash(git checkout:*),Bash(git branch:*),Bash(git stash:*),Bash(git merge:*),Bash(git tag:*),Bash(npm:*),Bash(pytest)}"
 CLAUDE_USE_CONTINUE="${CLAUDE_USE_CONTINUE:-true}"
 CLAUDE_SESSION_FILE="$RALPH_DIR/.claude_session_id" # Session ID persistence file
 CLAUDE_MIN_VERSION="2.0.76"              # Minimum required Claude CLI version
@@ -89,6 +93,9 @@ VALID_TOOL_PATTERNS=(
     "Bash(node *)"
     "NotebookEdit"
 )
+
+# Dry-run mode (Issue #19) - simulate without making API calls
+DRY_RUN="${DRY_RUN:-false}"
 
 # Exit detection configuration
 EXIT_SIGNALS_FILE="$RALPH_DIR/.exit_signals"
@@ -155,6 +162,8 @@ load_ralphrc() {
     [[ -n "$_env_CB_COOLDOWN_MINUTES" ]] && CB_COOLDOWN_MINUTES="$_env_CB_COOLDOWN_MINUTES"
     [[ -n "$_env_CB_AUTO_RESET" ]] && CB_AUTO_RESET="$_env_CB_AUTO_RESET"
     [[ -n "$_env_CLAUDE_CODE_CMD" ]] && CLAUDE_CODE_CMD="$_env_CLAUDE_CODE_CMD"
+    [[ -n "$_env_MAX_LOG_SIZE_BYTES" ]] && MAX_LOG_SIZE_BYTES="$_env_MAX_LOG_SIZE_BYTES"
+    [[ -n "$_env_MAX_LOG_FILES" ]] && MAX_LOG_FILES="$_env_MAX_LOG_FILES"
 
     RALPHRC_LOADED=true
     return 0
@@ -316,8 +325,8 @@ setup_tmux_session() {
         ralph_cmd="$ralph_cmd --timeout $CLAUDE_TIMEOUT_MINUTES"
     fi
     # Forward --allowed-tools if non-default
-    # Safe git subcommands only - broad Bash(git *) allows destructive commands like git clean/git rm (Issue #149)
-    if [[ "$CLAUDE_ALLOWED_TOOLS" != "Write,Read,Edit,Bash(git add *),Bash(git commit *),Bash(git diff *),Bash(git log *),Bash(git status),Bash(git status *),Bash(git push *),Bash(git pull *),Bash(git fetch *),Bash(git checkout *),Bash(git branch *),Bash(git stash *),Bash(git merge *),Bash(git tag *),Bash(npm *),Bash(pytest)" ]]; then
+    # Safe git subcommands only - broad Bash(git:*) allows destructive commands like git clean/git rm (Issue #149)
+    if [[ "$CLAUDE_ALLOWED_TOOLS" != "Write,Read,Edit,Bash(git add:*),Bash(git commit:*),Bash(git diff:*),Bash(git log:*),Bash(git status),Bash(git status:*),Bash(git push:*),Bash(git pull:*),Bash(git fetch:*),Bash(git checkout:*),Bash(git branch:*),Bash(git stash:*),Bash(git merge:*),Bash(git tag:*),Bash(npm:*),Bash(pytest)" ]]; then
         ralph_cmd="$ralph_cmd --allowed-tools '$CLAUDE_ALLOWED_TOOLS'"
     fi
     # Forward --no-continue if session continuity disabled
@@ -331,6 +340,10 @@ setup_tmux_session() {
     # Forward --auto-reset-circuit if enabled
     if [[ "$CB_AUTO_RESET" == "true" ]]; then
         ralph_cmd="$ralph_cmd --auto-reset-circuit"
+    fi
+    # Forward --dry-run if enabled (Issue #19)
+    if [[ "$DRY_RUN" == "true" ]]; then
+        ralph_cmd="$ralph_cmd --dry-run"
     fi
 
     # Chain tmux kill-session after the loop command so the entire tmux
@@ -1089,6 +1102,24 @@ execute_claude_code() {
     local calls_made
     calls_made=$(increment_call_counter)
 
+    # Dry-run mode: simulate execution without calling Claude Code (Issue #19)
+    if [[ "$DRY_RUN" == "true" ]]; then
+        log_status "DRY-RUN" "Would execute Claude Code (Call $calls_made/$MAX_CALLS_PER_HOUR)"
+        log_status "DRY-RUN" "Prompt: $PROMPT_FILE"
+        log_status "DRY-RUN" "Output format: $CLAUDE_OUTPUT_FORMAT"
+        log_status "DRY-RUN" "Timeout: ${CLAUDE_TIMEOUT_MINUTES}m"
+        log_status "DRY-RUN" "Allowed tools: $CLAUDE_ALLOWED_TOOLS"
+        log_status "DRY-RUN" "Session continuity: $CLAUDE_USE_CONTINUE"
+
+        # Write simulated output
+        echo '{"type":"result","result":"(dry-run simulation)","is_error":false}' > "$output_file"
+        sleep 2  # Brief simulation delay
+
+        log_status "DRY-RUN" "Simulated execution complete"
+        echo "$output_file"
+        return 0
+    fi
+
     # Fix #141: Capture git HEAD SHA at loop start to detect commits as progress
     # Store in file for access by progress detection after Claude execution
     local loop_start_sha=""
@@ -1277,7 +1308,20 @@ execute_claude_code() {
                 fi
             else
                 log_status "WARN" "Could not find result message in stream output"
-                # Keep stream output as-is for debugging
+                # Issue #250: Generate synthetic result instead of leaving raw JSONL
+                # Raw JSONL stream (~4MB) crashes analyze_response downstream
+                local fallback_sid=""
+                if [[ -f "$CLAUDE_SESSION_FILE" ]]; then
+                    fallback_sid=$(cat "$CLAUDE_SESSION_FILE" 2>/dev/null || echo "")
+                fi
+                if [[ -n "$fallback_sid" ]]; then
+                    jq -n --arg sid "$fallback_sid" \
+                        '{"type":"result","result":"(timeout - no result captured)","is_error":false,"sessionId":$sid,"session_id":$sid}' \
+                        > "$output_file"
+                else
+                    echo '{"type":"result","result":"(timeout - no result captured)","is_error":false}' > "$output_file"
+                fi
+                log_status "INFO" "Replaced raw stream with synthetic result for downstream analysis"
             fi
         fi
     else
@@ -1612,7 +1656,14 @@ main() {
         init_call_tracking
         
         log_status "LOOP" "=== Starting Loop #$loop_count ==="
-        
+
+        # Rotate logs if they exceed size threshold (Issue #18)
+        local rotated_count
+        rotated_count=$(rotate_logs "$LOG_DIR" "$MAX_LOG_SIZE_BYTES" "$MAX_LOG_FILES")
+        if [[ "$rotated_count" -gt 0 ]]; then
+            log_status "INFO" "Rotated $rotated_count log file(s)"
+        fi
+
         # Verify Ralph's critical files still exist (Issue #149)
         if ! validate_ralph_integrity; then
             # Ensure log directory exists for logging even if .ralph/ was deleted
@@ -1784,6 +1835,7 @@ Options:
     --reset-circuit         Reset circuit breaker to CLOSED state
     --circuit-status        Show circuit breaker status and exit
     --auto-reset-circuit    Auto-reset circuit breaker on startup (bypasses cooldown)
+    --dry-run               Simulate loop execution without making Claude Code API calls
     --reset-session         Reset session state and exit (clears session continuity)
 
 Modern CLI Options (Phase 1.1):
@@ -1920,6 +1972,10 @@ while [[ $# -gt 0 ]]; do
             ;;
         --auto-reset-circuit)
             CB_AUTO_RESET=true
+            shift
+            ;;
+        --dry-run)
+            DRY_RUN=true
             shift
             ;;
         *)

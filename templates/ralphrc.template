@@ -36,11 +36,11 @@ CLAUDE_OUTPUT_FORMAT="json"
 
 # Comma-separated list of allowed tools for Claude
 # Common tools: Write, Read, Edit, Grep, Glob
-# Bash patterns: Bash(git add *), Bash(git commit *), Bash(npm *), Bash(pytest)
-# NOTE: Default uses specific git subcommands for safety. To allow ALL git commands: Bash(git *)
+# Bash patterns use COLON syntax: Bash(git add:*), Bash(npm:*), Bash(pytest)
+# NOTE: Claude CLI uses Bash(cmd:*) NOT Bash(cmd *) — the colon is required (Issue #154/#243)
+# Default uses specific git subcommands for safety. To allow ALL git commands: Bash(git:*)
 # Dangerous commands excluded by default: git clean, git rm, git reset (can delete .ralph/)
-# Safe git subcommands only - broad Bash(git *) allows destructive commands like git clean/git rm (Issue #149)
-ALLOWED_TOOLS="Write,Read,Edit,Bash(git add *),Bash(git commit *),Bash(git diff *),Bash(git log *),Bash(git status),Bash(git status *),Bash(git push *),Bash(git pull *),Bash(git fetch *),Bash(git checkout *),Bash(git branch *),Bash(git stash *),Bash(git merge *),Bash(git tag *),Bash(npm *),Bash(pytest)"
+ALLOWED_TOOLS="Write,Read,Edit,Bash(git add:*),Bash(git commit:*),Bash(git diff:*),Bash(git log:*),Bash(git status),Bash(git status:*),Bash(git push:*),Bash(git pull:*),Bash(git fetch:*),Bash(git checkout:*),Bash(git branch:*),Bash(git stash:*),Bash(git merge:*),Bash(git tag:*),Bash(npm:*),Bash(pytest)"
 
 # =============================================================================
 # SESSION MANAGEMENT
@@ -65,6 +65,16 @@ GITHUB_TASK_LABEL="ralph-task"
 
 # Beads filter for task import (when beads is in TASK_SOURCES)
 BEADS_FILTER="status:open"
+
+# =============================================================================
+# LOG ROTATION (Issue #18)
+# =============================================================================
+
+# Maximum log file size before rotation (bytes, default 10MB)
+MAX_LOG_SIZE_BYTES=10485760
+
+# Number of rotated log files to keep (default 5)
+MAX_LOG_FILES=5
 
 # =============================================================================
 # CIRCUIT BREAKER THRESHOLDS

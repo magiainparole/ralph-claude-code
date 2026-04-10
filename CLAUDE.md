@@ -92,6 +92,13 @@ The system uses a modular architecture with reusable components in the `lib/` di
    - `get_integrity_report()`: human-readable report with missing files and recovery instructions
    - Lightweight validation that runs every loop iteration
 
+9. **lib/log_rotation.sh** - Automatic log file rotation (Issue #18)
+   - `get_file_size()`: cross-platform file size detection
+   - `rotate_log_file()`: rotates a single log file with numbered backups (.log.1, .log.2, ...)
+   - `rotate_logs()`: rotates all log files in a directory exceeding size threshold
+   - `cleanup_old_rotations()`: removes rotated files exceeding max_files limit
+   - Configurable via `MAX_LOG_SIZE_BYTES` (default 10MB) and `MAX_LOG_FILES` (default 5)
+
 ## Key Commands
 
 ### Installation
@@ -218,7 +225,7 @@ Ralph uses modern Claude Code CLI flags for structured communication:
 ```bash
 CLAUDE_CODE_CMD="claude"              # Claude Code CLI command (configurable via .ralphrc, Issue #97)
 CLAUDE_OUTPUT_FORMAT="json"           # Output format: json (default) or text
-CLAUDE_ALLOWED_TOOLS="Write,Read,Edit,Bash(git add *),Bash(git commit *),...,Bash(npm *),Bash(pytest)"  # Allowed tool permissions (see File Protection)
+CLAUDE_ALLOWED_TOOLS="Write,Read,Edit,Bash(git add:*),Bash(git commit:*),...,Bash(npm:*),Bash(pytest)"  # Allowed tool permissions (see File Protection)
 CLAUDE_USE_CONTINUE=true              # Enable session continuity
 CLAUDE_MIN_VERSION="2.0.76"           # Minimum Claude CLI version
 ```
@@ -232,7 +239,7 @@ CLAUDE_MIN_VERSION="2.0.76"           # Minimum Claude CLI version
 
 **CLI Options:**
 - `--output-format json|text` - Set Claude output format (default: json). Note: `--live` mode requires JSON and will auto-switch from text to json.
-- `--allowed-tools "Write,Read,Bash(git *)"` - Restrict allowed tools
+- `--allowed-tools "Write,Read,Bash(git:*)"` - Restrict allowed tools (colon syntax required)
 - `--no-continue` - Disable session continuity, start fresh each loop
 
 **Loop Context:**
@@ -462,10 +469,11 @@ When Claude Code is denied permission to execute commands (e.g., `npm install`),
 **Example `.ralphrc` tool patterns:**
 ```bash
 # Broad patterns (recommended for development)
-ALLOWED_TOOLS="Write,Read,Edit,Bash(git *),Bash(npm *),Bash(pytest)"
+# IMPORTANT: Use colon syntax Bash(cmd:*) not space syntax Bash(cmd *) (Issue #154/#243)
+ALLOWED_TOOLS="Write,Read,Edit,Bash(git:*),Bash(npm:*),Bash(pytest)"
 
 # Specific patterns (more restrictive)
-ALLOWED_TOOLS="Write,Read,Edit,Bash(git commit),Bash(npm install)"
+ALLOWED_TOOLS="Write,Read,Edit,Bash(git commit:*),Bash(npm install:*)"
 ```
 
 ### Error Detection
@@ -494,7 +502,8 @@ Ralph uses advanced error detection with two-stage filtering to eliminate false 
 Ralph uses a multi-layered strategy to prevent Claude from accidentally deleting its own configuration files:
 
 **Layer 1: ALLOWED_TOOLS Restriction**
-- The default `CLAUDE_ALLOWED_TOOLS` uses granular `Bash(git add *)`, `Bash(git commit *)` etc. instead of `Bash(git *)`, preventing `git clean`, `git rm`, and other destructive git commands
+- The default `CLAUDE_ALLOWED_TOOLS` uses granular `Bash(git add:*)`, `Bash(git commit:*)` etc. instead of `Bash(git:*)`, preventing `git clean`, `git rm`, and other destructive git commands
+- Note: Claude CLI uses colon syntax `Bash(cmd:*)` not space syntax `Bash(cmd *)` (Issue #154/#243)
 - Users can override in `.ralphrc` but the defaults are safe
 
 **Layer 2: PROMPT.md Warning**

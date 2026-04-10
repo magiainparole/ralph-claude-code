@@ -322,6 +322,31 @@ analyze_response() {
         return 1
     fi
 
+    # Issue #250: Guard against oversized files (raw JSONL streams from timeouts)
+    # Files >1MB are almost certainly raw stream output, not a single result JSON
+    local file_size_bytes
+    file_size_bytes=$(wc -c < "$output_file" 2>/dev/null || echo "0")
+    if [[ "$file_size_bytes" -gt 1048576 ]]; then
+        echo "WARN: Output file is ${file_size_bytes} bytes (likely raw JSONL stream), skipping analysis" >&2
+        # Write minimal analysis result so downstream doesn't break
+        jq -n '{
+            analysis: {
+                has_completion_signal: false,
+                is_test_only: false,
+                is_stuck: false,
+                has_progress: false,
+                confidence_score: 0,
+                exit_signal: false,
+                work_summary: "(skipped - oversized output file)",
+                files_modified: 0,
+                has_permission_denials: false,
+                permission_denial_count: 0,
+                denied_commands: []
+            }
+        }' > "$analysis_result_file"
+        return 0
+    fi
+
     local output_content=$(cat "$output_file")
     local output_length=${#output_content}
 
