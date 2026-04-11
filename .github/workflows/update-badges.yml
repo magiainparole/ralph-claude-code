@@ -1,0 +1,75 @@
+name: Update Badges
+
+on:
+  push:
+    branches: [main]
+    paths-ignore:
+      - 'README.md'  # Prevent infinite loop from badge commits
+
+jobs:
+  update-badges:
+    runs-on: ubuntu-latest
+
+    steps:
+    - uses: actions/checkout@v4
+      with:
+        token: ${{ secrets.GITHUB_TOKEN }}
+
+    - name: Setup Node.js
+      uses: actions/setup-node@v4
+      with:
+        node-version: '20'
+
+    - name: Install dependencies
+      run: |
+        npm install
+        sudo apt-get update
+        sudo apt-get install -y jq
+
+    - name: Get test count
+      id: tests
+      run: |
+        TEST_COUNT=$(npm test 2>&1 | grep -c "^ok " || echo "0")
+        echo "count=$TEST_COUNT" >> $GITHUB_OUTPUT
+        echo "Test count: $TEST_COUNT"
+
+    - name: Get version
+      id: version
+      run: |
+        VERSION=$(jq -r '.version' package.json)
+        echo "version=$VERSION" >> $GITHUB_OUTPUT
+        echo "Version: $VERSION"
+
+    - name: Update README.md badges
+      run: |
+        TEST_COUNT=${{ steps.tests.outputs.count }}
+        VERSION=${{ steps.version.outputs.version }}
+
+        # Update test count badge
+        sed -i "s/tests-[0-9]*%20passing/tests-${TEST_COUNT}%20passing/g" README.md
+
+        # Update version badge
+        sed -i "s/version-v[0-9]*\.[0-9]*\.[0-9]*/version-v${VERSION}/g" README.md
+
+        # Update inline test count references
+        sed -i "s/[0-9]\+ tests, 100% pass rate/${TEST_COUNT} tests, 100% pass rate/" README.md
+        sed -i "s/[0-9]\+\+ tests, 100% pass rate/${TEST_COUNT}+ tests, 100% pass rate/" README.md
+
+    - name: Check for changes
+      id: changes
+      run: |
+        if git diff --quiet; then
+          echo "changed=false" >> $GITHUB_OUTPUT
+        else
+          echo "changed=true" >> $GITHUB_OUTPUT
+          git diff --stat
+        fi
+
+    - name: Commit and push changes
+      if: steps.changes.outputs.changed == 'true'
+      run: |
+        git config user.name "github-actions[bot]"
+        git config user.email "github-actions[bot]@users.noreply.github.com"
+        git add README.md
+        git commit -m "chore(badges): update test count to ${{ steps.tests.outputs.count }} and version to v${{ steps.version.outputs.version }}"
+        git push

@@ -42,20 +42,22 @@ Ralph is an implementation of the Geoffrey Huntley's technique for Claude Code t
 
 ### Recent Improvements
 
-**v0.12.0 - Bug Fixes, Log Rotation & Dry-Run Mode** (latest)
+**v0.12.0 - Major Feature Release** (latest)
+
+Bug fixes:
 - **Fixed JSONL stream crash**: `analyze_response` no longer crashes on raw JSONL output after timeout (#250)
-  - Generates synthetic result JSON when no result line found in stream
-  - Added 1MB size guard to skip analysis of oversized output files
-- **Fixed ALLOWED_TOOLS wildcard syntax**: Changed from space syntax `Bash(git *)` to colon syntax `Bash(git:*)` (#154, #243)
-  - Claude CLI requires colon separator: `Bash(cmd:*)` not `Bash(cmd *)`
-  - Updated all defaults, templates, and documentation
-- **Log rotation**: Automatic rotation of log files exceeding 10MB, keeps last 5 (#18)
-  - Configurable via `MAX_LOG_SIZE_BYTES` and `MAX_LOG_FILES` in `.ralphrc`
-  - New `lib/log_rotation.sh` module
-- **Dry-run mode**: `--dry-run` flag simulates loop execution without API calls (#19)
-  - Shows what would be executed (prompt, tools, format, timeout)
-  - Writes simulated output for downstream processing
-- Added 20+ new tests (566 → 586+ tests)
+- **Fixed ALLOWED_TOOLS wildcard syntax**: Changed from `Bash(git *)` to `Bash(git:*)` (#154, #243)
+
+New features:
+- **Log rotation**: Automatic rotation at 10MB threshold, keeps last 5 (#18)
+- **Dry-run mode**: `--dry-run` simulates without API calls (#19)
+- **Metrics & analytics**: `--stats` / `--stats-json` for session metrics (#21)
+  - Tracks duration, success rate, API calls per loop in `.ralph/metrics.jsonl`
+- **Desktop notifications**: Cross-platform alerts on completion, errors, circuit breaker (#22)
+  - Linux (notify-send), macOS (osascript), Windows (PowerShell toast)
+- **Git backup & rollback**: Auto-tags before each loop, `--list-backups` / `--rollback` (#23)
+- **Automated badge updates**: GitHub Action auto-updates test count and version badges (#138)
+- Added 55+ new tests (566 → 620+ tests)
 
 **v0.11.5 - Community Bug Fixes**
 - Fixed API limit false positive: Timeout (exit code 124) no longer misidentified as API 5-hour limit (#183)
@@ -907,14 +909,15 @@ Ralph is under active development with a clear path to v1.0.0. See [IMPLEMENTATI
 - tmux integration tests
 - Monitor dashboard tests
 
-**Core Features**
-- Log rotation functionality
-- Dry-run mode
+**Core Features** (completed in v0.12.0)
+- ~~Log rotation functionality~~ ✅
+- ~~Dry-run mode~~ ✅
+- ~~Metrics and analytics tracking~~ ✅
+- ~~Desktop notifications~~ ✅
+- ~~Git backup and rollback system~~ ✅
+- ~~Automated badge updates~~ ✅
 
-**Advanced Features & Polish**
-- Metrics and analytics tracking
-- Desktop notifications
-- Git backup and rollback system
+**Remaining for v1.0.0**
 - End-to-end tests
 - Final documentation and release prep
 

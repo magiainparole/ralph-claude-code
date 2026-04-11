@@ -18,6 +18,9 @@ source "$SCRIPT_DIR/lib/response_analyzer.sh"
 source "$SCRIPT_DIR/lib/circuit_breaker.sh"
 source "$SCRIPT_DIR/lib/file_protection.sh"
 source "$SCRIPT_DIR/lib/log_rotation.sh"
+source "$SCRIPT_DIR/lib/metrics.sh"
+source "$SCRIPT_DIR/lib/notifications.sh"
+source "$SCRIPT_DIR/lib/git_backup.sh"
 
 # Configuration
 # Ralph-specific files live in .ralph/ subfolder
@@ -1742,6 +1745,12 @@ main() {
             log_status "INFO" "  - API calls used: $(cat "$CALL_COUNT_FILE")"
             log_status "INFO" "  - Exit reason: $exit_reason"
 
+            # Display metrics summary (Issue #21)
+            display_metrics_summary
+
+            # Desktop notification (Issue #22)
+            notify_loop_complete "$loop_count" "$exit_reason"
+
             break
         fi
         
@@ -1749,26 +1758,45 @@ main() {
         local calls_made=$(cat "$CALL_COUNT_FILE" 2>/dev/null || echo "0")
         update_status "$loop_count" "$calls_made" "executing" "running"
         
-        # Execute Claude Code
+        # Create git backup before execution (Issue #23)
+        local backup_tag
+        backup_tag=$(create_backup "$loop_count" 2>/dev/null || echo "")
+        if [[ -n "$backup_tag" ]]; then
+            log_status "INFO" "Git backup: $backup_tag"
+        fi
+
+        # Execute Claude Code with timing (Issue #21)
+        local loop_start_epoch
+        loop_start_epoch=$(date +%s 2>/dev/null || echo "0")
+
         execute_claude_code "$loop_count"
         local exec_result=$?
-        
+
+        local loop_end_epoch
+        loop_end_epoch=$(date +%s 2>/dev/null || echo "0")
+        local loop_duration=$(( loop_end_epoch - loop_start_epoch ))
+        local loop_calls=$(cat "$CALL_COUNT_FILE" 2>/dev/null || echo "0")
+
         if [ $exec_result -eq 0 ]; then
             update_status "$loop_count" "$(cat "$CALL_COUNT_FILE")" "completed" "success"
+            track_metrics "$loop_count" "$loop_duration" true "$loop_calls" "" 0
 
             # Brief pause between successful executions
             sleep 5
         elif [ $exec_result -eq 3 ]; then
             # Circuit breaker opened
+            track_metrics "$loop_count" "$loop_duration" false "$loop_calls" "circuit_breaker" 0
             reset_session "circuit_breaker_trip"
             update_status "$loop_count" "$(cat "$CALL_COUNT_FILE")" "circuit_breaker_open" "halted" "stagnation_detected"
             log_status "ERROR" "🛑 Circuit breaker has opened - halting loop"
             log_status "INFO" "Run 'ralph --reset-circuit' to reset the circuit breaker after addressing issues"
+            notify_circuit_breaker "OPEN"
             break
         elif [ $exec_result -eq 2 ]; then
             # API 5-hour limit reached - handle specially
             update_status "$loop_count" "$(cat "$CALL_COUNT_FILE")" "api_limit" "paused"
             log_status "WARN" "🛑 Claude API 5-hour limit reached!"
+            notify_api_limit
             
             # Ask user whether to wait or exit
             echo -e "\n${YELLOW}The Claude API 5-hour usage limit has been reached.${NC}"
@@ -1804,11 +1832,18 @@ main() {
                 printf "\n"
             fi
         else
+            track_metrics "$loop_count" "$loop_duration" false "$loop_calls" "error" 0
             update_status "$loop_count" "$(cat "$CALL_COUNT_FILE")" "failed" "error"
             log_status "WARN" "Execution failed, waiting 30 seconds before retry..."
             sleep 30
         fi
         
+        # Cleanup old backup tags every 10 loops (Issue #23)
+        if [[ $((loop_count % 10)) -eq 0 ]]; then
+            local cleaned=$(cleanup_old_backups "$GIT_BACKUP_MAX_TAGS" 2>/dev/null || echo "0")
+            [[ "$cleaned" -gt 0 ]] && log_status "INFO" "Cleaned $cleaned old backup tags"
+        fi
+
         log_status "LOOP" "=== Completed Loop #$loop_count ==="
     done
 }
@@ -1836,6 +1871,10 @@ Options:
     --circuit-status        Show circuit breaker status and exit
     --auto-reset-circuit    Auto-reset circuit breaker on startup (bypasses cooldown)
     --dry-run               Simulate loop execution without making Claude Code API calls
+    --stats                 Show session metrics summary and exit
+    --stats-json            Show session metrics as JSON and exit
+    --list-backups          List all git backup points and exit
+    --rollback [TAG]        Rollback to a backup point (default: most recent)
     --reset-session         Reset session state and exit (clears session continuity)
 
 Modern CLI Options (Phase 1.1):
@@ -1977,6 +2016,29 @@ while [[ $# -gt 0 ]]; do
         --dry-run)
             DRY_RUN=true
             shift
+            ;;
+        --stats)
+            display_metrics_summary
+            exit 0
+            ;;
+        --stats-json)
+            get_metrics_summary
+            exit 0
+            ;;
+        --list-backups)
+            echo "Ralph Git Backups (most recent first):"
+            list_backups | head -20
+            exit 0
+            ;;
+        --rollback)
+            local target="${2:-$(get_latest_backup)}"
+            if [[ -z "$target" ]]; then
+                echo "No backup tags found."
+                exit 1
+            fi
+            echo "Rolling back to: $target"
+            rollback_to_backup "$target"
+            exit $?
             ;;
         *)
             echo "Unknown option: $1"

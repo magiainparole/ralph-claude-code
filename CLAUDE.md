@@ -96,8 +96,25 @@ The system uses a modular architecture with reusable components in the `lib/` di
    - `get_file_size()`: cross-platform file size detection
    - `rotate_log_file()`: rotates a single log file with numbered backups (.log.1, .log.2, ...)
    - `rotate_logs()`: rotates all log files in a directory exceeding size threshold
-   - `cleanup_old_rotations()`: removes rotated files exceeding max_files limit
    - Configurable via `MAX_LOG_SIZE_BYTES` (default 10MB) and `MAX_LOG_FILES` (default 5)
+
+10. **lib/metrics.sh** - Metrics & analytics tracking (Issue #21)
+    - `track_metrics()`: records loop duration, success, calls, files modified to `.ralph/metrics.jsonl`
+    - `get_metrics_summary()`: aggregates metrics into JSON summary
+    - `display_metrics_summary()`: formatted terminal output with session stats
+    - `reset_metrics()`: archives and resets metrics file
+
+11. **lib/notifications.sh** - Desktop notifications (Issue #22)
+    - `detect_notify_cmd()`: cross-platform detection (notify-send, osascript, PowerShell toast)
+    - `send_notification()`: sends notification with title, message, urgency
+    - Helpers: `notify_loop_complete()`, `notify_circuit_breaker()`, `notify_error()`, `notify_api_limit()`
+    - Configurable via `NOTIFICATIONS_ENABLED` in `.ralphrc`
+
+12. **lib/git_backup.sh** - Git backup & rollback (Issue #23)
+    - `create_backup()`: creates lightweight git tag before each loop
+    - `rollback_to_backup()`: resets to a backup tag
+    - `list_backups()`, `get_latest_backup()`: query backup points
+    - `cleanup_old_backups()`: removes excess tags (default: keep 20)
 
 ## Key Commands
 
