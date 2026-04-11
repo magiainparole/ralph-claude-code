@@ -210,6 +210,17 @@ EOF
     cp "$SCRIPT_DIR/ralph_enable.sh" "$RALPH_HOME/"
     cp "$SCRIPT_DIR/ralph_enable_ci.sh" "$RALPH_HOME/"
 
+    # Copy stats script to Ralph home
+    cp "$SCRIPT_DIR/ralph_stats.sh" "$RALPH_HOME/"
+
+    # Create ralph-stats command
+    cat > "$INSTALL_DIR/ralph-stats" << 'EOF'
+#!/bin/bash
+# Ralph Stats - Global Command
+RALPH_HOME="$HOME/.ralph"
+exec "$RALPH_HOME/ralph_stats.sh" "$@"
+EOF
+
     # Make all commands executable
     chmod +x "$INSTALL_DIR/ralph"
     chmod +x "$INSTALL_DIR/ralph-monitor"
@@ -218,6 +229,8 @@ EOF
     chmod +x "$INSTALL_DIR/ralph-migrate"
     chmod +x "$INSTALL_DIR/ralph-enable"
     chmod +x "$INSTALL_DIR/ralph-enable-ci"
+    chmod +x "$INSTALL_DIR/ralph-stats"
+    chmod +x "$RALPH_HOME/ralph_stats.sh"
     chmod +x "$RALPH_HOME/ralph_monitor.sh"
     chmod +x "$RALPH_HOME/ralph_import.sh"
     chmod +x "$RALPH_HOME/migrate_to_ralph_folder.sh"

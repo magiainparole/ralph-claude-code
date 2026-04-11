@@ -16,7 +16,7 @@ Ralph is an implementation of the Geoffrey Huntley's technique for Claude Code t
 
 ## Project Status
 
-**Version**: v0.12.0 - Active Development
+**Version**: v0.13.0 - Release Candidate
 **Core Features**: Working and tested
 **Test Coverage**: 586+ tests, 100% pass rate
 
@@ -876,7 +876,7 @@ tmux attach -t <name>     # Reattach to detached session
 
 Ralph is under active development with a clear path to v1.0.0. See [IMPLEMENTATION_PLAN.md](IMPLEMENTATION_PLAN.md) for the complete roadmap.
 
-### Current Status: v0.12.0
+### Current Status: v0.13.0
 
 **What's Delivered:**
 - Core loop functionality with intelligent exit detection
